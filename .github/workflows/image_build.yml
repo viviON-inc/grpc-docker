@@ -12,9 +12,9 @@ on:
                 required: false
                 default: ""
             grpc_ver:
-                description: "ビルドする grpc バージョン (PHP 8.5 は 1.78.0 以上が必要)"
+                description: "ビルドする grpc バージョン (PHP 8.5 は 1.78.0 以上、PIE 版は 1.78.2 以上が必要)"
                 required: false
-                default: "1.78.0"
+                default: "1.78.2"
             platforms:
                 description: "ビルド対象アーキテクチャ (検証時は amd64 のみが高速)"
                 required: false
@@ -52,17 +52,15 @@ jobs:
               GRPC_VER: ${{ inputs.grpc_ver }}
             run: |
               # https://hub.docker.com/_/php
-              # protobuf_ver: PHP ごとに入る最新の安定版 (https://pecl.php.net/package/protobuf)
-              #   5.x は PHP 8.2 以上、4.x は 8.1 以上、3.25.x は 8.0 以上が必要
+              # grpc/grpc-php-ext は PHP 8.0 以上、google/protobuf-ext は PHP 8.2 以上が必要なため、
+              # PHP 7.x は対象外、PHP 8.0/8.1 は protobuf_ver を空にして grpc 単体のみビルドする
               base='[
-                {"php_ver":"7.3","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"3.24.4"},
-                {"php_ver":"7.4","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"3.24.4"},
-                {"php_ver":"8.0","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"3.25.9"},
-                {"php_ver":"8.1","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"4.33.6"},
+                {"php_ver":"8.0","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":""},
+                {"php_ver":"8.1","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":""},
                 {"php_ver":"8.2","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"5.37.0"},
                 {"php_ver":"8.3","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"5.37.0"},
                 {"php_ver":"8.4","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"5.37.0"},
-                {"php_ver":"8.1","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"4.33.6"},
+                {"php_ver":"8.1","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":""},
                 {"php_ver":"8.2","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"5.37.0"},
                 {"php_ver":"8.3","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"5.37.0"},
                 {"php_ver":"8.4","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"5.37.0"},
@@ -104,10 +102,10 @@ jobs:
           - name: Set Environment Varriable
             shell: bash
             run: |
-              echo "IMAGE_TAG_OSVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pecl-grpc${{ matrix.grpc_ver }}-${{ matrix.base_image.os_ver }}" >> $GITHUB_ENV
-              echo "IMAGE_TAG_LIBCVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pecl-grpc${{ matrix.grpc_ver }}-glibc${{ matrix.base_image.glibc_ver }}" >> $GITHUB_ENV
-              echo "IMAGE_TAG_PROTOBUF_OSVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pecl-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.base_image.protobuf_ver }}-${{ matrix.base_image.os_ver }}" >> $GITHUB_ENV
-              echo "IMAGE_TAG_PROTOBUF_LIBCVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pecl-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.base_image.protobuf_ver }}-glibc${{ matrix.base_image.glibc_ver }}" >> $GITHUB_ENV
+              echo "IMAGE_TAG_OSVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pie-grpc${{ matrix.grpc_ver }}-${{ matrix.base_image.os_ver }}" >> $GITHUB_ENV
+              echo "IMAGE_TAG_LIBCVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pie-grpc${{ matrix.grpc_ver }}-glibc${{ matrix.base_image.glibc_ver }}" >> $GITHUB_ENV
+              echo "IMAGE_TAG_PROTOBUF_OSVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pie-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.base_image.protobuf_ver }}-${{ matrix.base_image.os_ver }}" >> $GITHUB_ENV
+              echo "IMAGE_TAG_PROTOBUF_LIBCVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pie-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.base_image.protobuf_ver }}-glibc${{ matrix.base_image.glibc_ver }}" >> $GITHUB_ENV
 
           - name: Login to Docker Hub
             uses: docker/login-action@v3
@@ -142,6 +140,7 @@ jobs:
                 org.opencontainers.image.description="gRPC builded docker images"
 
           - name: Image Build (grpc + protobuf)
+            if: matrix.base_image.protobuf_ver != ''
             uses: docker/build-push-action@v6
             with:
               context: .
