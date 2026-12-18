@@ -36,8 +36,34 @@ COPY --from=build ${GRPC_OUTPUT_PATH} ${GRPC_OUTPUT_PATH}
 
 RUN strip --strip-all ${GRPC_OUTPUT_PATH}
 
-# Final image
-FROM scratch
+FROM php:${PHP_BASEIMAGE_TAG} as build-protobuf
+
+RUN apt update -y && \
+    apt install -y \
+        build-essential \
+        autoconf
+
+ARG PROTOBUF_VERSION
+ARG PROTOBUF_OUTPUT_PATH
+
+RUN MAKEFLAGS="-j $(nproc)" \
+    pecl install protobuf-${PROTOBUF_VERSION}
+
+RUN strip --strip-all $(php-config --extension-dir)/protobuf.so && \
+    mv $(php-config --extension-dir)/protobuf.so ${PROTOBUF_OUTPUT_PATH}
+
+# Final image (grpc + protobuf)
+FROM scratch as grpc-protobuf
+
+ARG GRPC_OUTPUT_PATH
+ARG PROTOBUF_OUTPUT_PATH
+COPY --from=build-aux ${GRPC_OUTPUT_PATH} ${GRPC_OUTPUT_PATH}
+COPY --from=build-protobuf ${PROTOBUF_OUTPUT_PATH} ${PROTOBUF_OUTPUT_PATH}
+
+COPY ACKNOWLEDGEMENTS.txt LICENSE README.md /
+
+# Final image (grpc)
+FROM scratch as grpc
 
 ARG GRPC_OUTPUT_PATH
 COPY --from=build-aux ${GRPC_OUTPUT_PATH} ${GRPC_OUTPUT_PATH}
