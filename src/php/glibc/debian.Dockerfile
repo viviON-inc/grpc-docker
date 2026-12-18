@@ -1,6 +1,12 @@
 ARG PHP_BASEIMAGE_TAG
 FROM php:${PHP_BASEIMAGE_TAG} as build
 
+# NOTE: bullseye は LTS が終了し、debian-security のパッケージが deb.debian.org
+# から消えて 404 になるため、archive.debian.org から取得する。
+RUN if grep -q 'VERSION_CODENAME=bullseye' /etc/os-release; then \
+        sed -i 's|deb.debian.org/debian-security|archive.debian.org/debian-security|' /etc/apt/sources.list; \
+    fi
+
 # Install dependencies
 # https://cloud.google.com/php/grpc#build-from-source
 RUN apt update -y && \
@@ -26,6 +32,10 @@ RUN strip --strip-all $(php-config --extension-dir)/grpc.so && \
 # Refinement
 FROM php:${PHP_BASEIMAGE_TAG} as build-aux
 
+RUN if grep -q 'VERSION_CODENAME=bullseye' /etc/os-release; then \
+        sed -i 's|deb.debian.org/debian-security|archive.debian.org/debian-security|' /etc/apt/sources.list; \
+    fi
+
 RUN apt update -y && \
     apt install -y \
         git \
@@ -37,6 +47,10 @@ COPY --from=build ${GRPC_OUTPUT_PATH} ${GRPC_OUTPUT_PATH}
 RUN strip --strip-all ${GRPC_OUTPUT_PATH}
 
 FROM php:${PHP_BASEIMAGE_TAG} as build-protobuf
+
+RUN if grep -q 'VERSION_CODENAME=bullseye' /etc/os-release; then \
+        sed -i 's|deb.debian.org/debian-security|archive.debian.org/debian-security|' /etc/apt/sources.list; \
+    fi
 
 RUN apt update -y && \
     apt install -y \
