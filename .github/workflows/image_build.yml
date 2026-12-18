@@ -33,6 +33,7 @@ concurrency: ${{ github.workflow }}
 env:
   REPOSITORY_NAME: ghcr.io/vivion-inc/grpc-docker
   GRPC_OUTPUT_PATH: /usr/local/lib/php/extensions/grpc.so
+  PROTOBUF_OUTPUT_PATH: /usr/local/lib/php/extensions/protobuf.so
 
 jobs:
     # workflow_dispatch の入力 (php_ver / os_ver) でフィルタした
@@ -51,21 +52,23 @@ jobs:
               GRPC_VER: ${{ inputs.grpc_ver }}
             run: |
               # https://hub.docker.com/_/php
+              # protobuf_ver: PHP ごとに入る最新の安定版 (https://pecl.php.net/package/protobuf)
+              #   5.x は PHP 8.2 以上、4.x は 8.1 以上、3.25.x は 8.0 以上が必要
               base='[
-                {"php_ver":"7.3","os_ver":"bullseye","glibc_ver":"2.31"},
-                {"php_ver":"7.4","os_ver":"bullseye","glibc_ver":"2.31"},
-                {"php_ver":"8.0","os_ver":"bullseye","glibc_ver":"2.31"},
-                {"php_ver":"8.1","os_ver":"bullseye","glibc_ver":"2.31"},
-                {"php_ver":"8.2","os_ver":"bullseye","glibc_ver":"2.31"},
-                {"php_ver":"8.3","os_ver":"bullseye","glibc_ver":"2.31"},
-                {"php_ver":"8.4","os_ver":"bullseye","glibc_ver":"2.31"},
-                {"php_ver":"8.1","os_ver":"bookworm","glibc_ver":"2.36"},
-                {"php_ver":"8.2","os_ver":"bookworm","glibc_ver":"2.36"},
-                {"php_ver":"8.3","os_ver":"bookworm","glibc_ver":"2.36"},
-                {"php_ver":"8.4","os_ver":"bookworm","glibc_ver":"2.36"},
-                {"php_ver":"8.4","os_ver":"trixie","glibc_ver":"2.41"},
-                {"php_ver":"8.5","os_ver":"bookworm","glibc_ver":"2.36"},
-                {"php_ver":"8.5","os_ver":"trixie","glibc_ver":"2.41"}
+                {"php_ver":"7.3","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"3.24.4"},
+                {"php_ver":"7.4","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"3.24.4"},
+                {"php_ver":"8.0","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"3.25.9"},
+                {"php_ver":"8.1","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"4.33.6"},
+                {"php_ver":"8.2","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"5.37.0"},
+                {"php_ver":"8.3","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"5.37.0"},
+                {"php_ver":"8.4","os_ver":"bullseye","glibc_ver":"2.31","protobuf_ver":"5.37.0"},
+                {"php_ver":"8.1","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"4.33.6"},
+                {"php_ver":"8.2","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"5.37.0"},
+                {"php_ver":"8.3","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"5.37.0"},
+                {"php_ver":"8.4","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"5.37.0"},
+                {"php_ver":"8.4","os_ver":"trixie","glibc_ver":"2.41","protobuf_ver":"5.37.0"},
+                {"php_ver":"8.5","os_ver":"bookworm","glibc_ver":"2.36","protobuf_ver":"5.37.0"},
+                {"php_ver":"8.5","os_ver":"trixie","glibc_ver":"2.41","protobuf_ver":"5.37.0"}
               ]'
               filtered=$(echo "$base" | jq -c \
                 --arg php "$PHP_VER" \
@@ -103,6 +106,8 @@ jobs:
             run: |
               echo "IMAGE_TAG_OSVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pecl-grpc${{ matrix.grpc_ver }}-${{ matrix.base_image.os_ver }}" >> $GITHUB_ENV
               echo "IMAGE_TAG_LIBCVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pecl-grpc${{ matrix.grpc_ver }}-glibc${{ matrix.base_image.glibc_ver }}" >> $GITHUB_ENV
+              echo "IMAGE_TAG_PROTOBUF_OSVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pecl-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.base_image.protobuf_ver }}-${{ matrix.base_image.os_ver }}" >> $GITHUB_ENV
+              echo "IMAGE_TAG_PROTOBUF_LIBCVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pecl-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.base_image.protobuf_ver }}-glibc${{ matrix.base_image.glibc_ver }}" >> $GITHUB_ENV
 
           - name: Login to Docker Hub
             uses: docker/login-action@v3
@@ -116,6 +121,7 @@ jobs:
             with:
               context: .
               file: ./src/php/glibc/debian.Dockerfile
+              target: grpc
               build-args: |
                 BUILDKIT_INLINE_CACHE=1
                 PHP_BASEIMAGE_TAG=${{ matrix.base_image.php_ver }}-fpm-${{ matrix.base_image.os_ver }}
@@ -132,5 +138,33 @@ jobs:
                 vivion-inc.php.version="${{ matrix.base_image.php_ver }}"
                 vivion-inc.glib.version="${{ matrix.base_image.glibc_ver }}"
                 vivion-inc.grpc.version="${{ matrix.grpc_ver }}"
+                org.opencontainers.image.source="${{ github.repositoryUrl }}"
+                org.opencontainers.image.description="gRPC builded docker images"
+
+          - name: Image Build (grpc + protobuf)
+            uses: docker/build-push-action@v6
+            with:
+              context: .
+              file: ./src/php/glibc/debian.Dockerfile
+              target: grpc-protobuf
+              build-args: |
+                BUILDKIT_INLINE_CACHE=1
+                PHP_BASEIMAGE_TAG=${{ matrix.base_image.php_ver }}-fpm-${{ matrix.base_image.os_ver }}
+                GRPC_VERSION=${{ matrix.grpc_ver }}
+                GRPC_OUTPUT_PATH=${{ env.GRPC_OUTPUT_PATH }}
+                PROTOBUF_VERSION=${{ matrix.base_image.protobuf_ver }}
+                PROTOBUF_OUTPUT_PATH=${{ env.PROTOBUF_OUTPUT_PATH }}
+              cache-from: ${{ env.IMAGE_TAG_PROTOBUF_OSVER }}
+              outputs: type=registry,push=true,oci-mediatypes=true,compression=zstd,compression-level=8
+              provenance: false
+              tags: |
+                ${{ env.IMAGE_TAG_PROTOBUF_OSVER }}
+                ${{ env.IMAGE_TAG_PROTOBUF_LIBCVER }}
+              platforms: ${{ inputs.platforms }}
+              labels: |
+                vivion-inc.php.version="${{ matrix.base_image.php_ver }}"
+                vivion-inc.glib.version="${{ matrix.base_image.glibc_ver }}"
+                vivion-inc.grpc.version="${{ matrix.grpc_ver }}"
+                vivion-inc.protobuf.version="${{ matrix.base_image.protobuf_ver }}"
                 org.opencontainers.image.source="${{ github.repositoryUrl }}"
                 org.opencontainers.image.description="gRPC builded docker images"

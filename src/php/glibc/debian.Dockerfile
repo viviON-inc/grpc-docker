@@ -1,6 +1,12 @@
 ARG PHP_BASEIMAGE_TAG
 FROM php:${PHP_BASEIMAGE_TAG} as build
 
+# NOTE: bullseye は LTS が終了し、debian-security のパッケージが deb.debian.org
+# から消えて 404 になるため、archive.debian.org から取得する。
+RUN if grep -q 'VERSION_CODENAME=bullseye' /etc/os-release; then \
+        sed -i 's|deb.debian.org/debian-security|archive.debian.org/debian-security|' /etc/apt/sources.list; \
+    fi
+
 # Install dependencies
 # https://cloud.google.com/php/grpc#build-from-source
 RUN apt update -y && \
@@ -26,6 +32,10 @@ RUN strip --strip-all $(php-config --extension-dir)/grpc.so && \
 # Refinement
 FROM php:${PHP_BASEIMAGE_TAG} as build-aux
 
+RUN if grep -q 'VERSION_CODENAME=bullseye' /etc/os-release; then \
+        sed -i 's|deb.debian.org/debian-security|archive.debian.org/debian-security|' /etc/apt/sources.list; \
+    fi
+
 RUN apt update -y && \
     apt install -y \
         git \
@@ -36,8 +46,38 @@ COPY --from=build ${GRPC_OUTPUT_PATH} ${GRPC_OUTPUT_PATH}
 
 RUN strip --strip-all ${GRPC_OUTPUT_PATH}
 
-# Final image
-FROM scratch
+FROM php:${PHP_BASEIMAGE_TAG} as build-protobuf
+
+RUN if grep -q 'VERSION_CODENAME=bullseye' /etc/os-release; then \
+        sed -i 's|deb.debian.org/debian-security|archive.debian.org/debian-security|' /etc/apt/sources.list; \
+    fi
+
+RUN apt update -y && \
+    apt install -y \
+        build-essential \
+        autoconf
+
+ARG PROTOBUF_VERSION
+ARG PROTOBUF_OUTPUT_PATH
+
+RUN MAKEFLAGS="-j $(nproc)" \
+    pecl install protobuf-${PROTOBUF_VERSION}
+
+RUN strip --strip-all $(php-config --extension-dir)/protobuf.so && \
+    mv $(php-config --extension-dir)/protobuf.so ${PROTOBUF_OUTPUT_PATH}
+
+# Final image (grpc + protobuf)
+FROM scratch as grpc-protobuf
+
+ARG GRPC_OUTPUT_PATH
+ARG PROTOBUF_OUTPUT_PATH
+COPY --from=build-aux ${GRPC_OUTPUT_PATH} ${GRPC_OUTPUT_PATH}
+COPY --from=build-protobuf ${PROTOBUF_OUTPUT_PATH} ${PROTOBUF_OUTPUT_PATH}
+
+COPY ACKNOWLEDGEMENTS.txt LICENSE README.md /
+
+# Final image (grpc)
+FROM scratch as grpc
 
 ARG GRPC_OUTPUT_PATH
 COPY --from=build-aux ${GRPC_OUTPUT_PATH} ${GRPC_OUTPUT_PATH}
