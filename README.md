@@ -58,11 +58,13 @@ protobuf の PIE パッケージは PHP 8.2 以上が必要なため、PHP 8.2 �
   - `<PHP Version Prefix>-<gRPC Version Infix>-<protobuf Version Infix>-<libc Environment Suffix>`
 
     | PHP Version Prefixes | gRPC Version Infixes | protobuf Version Infixes | libc Environment Suffixes |
-    | -------------------- | -------------------- | ------------------------ | ------------------------- |
-    | php8.2-pie           | grpc1.78.2           | protobuf5.37.0           | glibc2.31, glibc2.36, bullseye, bookworm |
-    | php8.3-pie           | grpc1.78.2           | protobuf5.37.0           | glibc2.31, glibc2.36, bullseye, bookworm |
-    | php8.4-pie           | grpc1.78.2           | protobuf5.37.0           | glibc2.31, glibc2.36, glibc2.41, bullseye, bookworm, trixie |
-    | php8.5-pie           | grpc1.78.2           | protobuf5.37.0           | glibc2.36, glibc2.41, bookworm, trixie |
+    | -------------------- | -------------------- | ------------------------ | --------------------------|
+    | php8.2-pie           | grpc1.78.2           | protobuf5.37.0           | glibc2.31                 |
+    | php8.3-pie           |                      |                          | glibc2.36                 |
+    | php8.4-pie           |                      |                          | glibc2.41                 |
+    | php8.5-pie           |                      |                          | bullseye                  |
+    |                      |                      |                          | bookworm                  |
+    |                      |                      |                          | trixie                    |
 
   - Example
     - `ghcr.io/vivion-inc/grpc-docker:php8.4-pie-grpc1.78.2-protobuf5.37.0-bookworm`
