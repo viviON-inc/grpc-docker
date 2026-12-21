@@ -20,7 +20,7 @@ on:
                 required: false
                 default: "5.37.0"
             platforms:
-                description: "ビルド対象アーキテクチャ (検証時は amd64 のみが高速)"
+                description: "ビルド対象アーキテクチャ"
                 required: false
                 type: choice
                 default: "linux/amd64,linux/arm64"
@@ -46,6 +46,8 @@ jobs:
         runs-on: [ ubuntu-24.04 ]
         outputs:
             matrix: ${{ steps.set-matrix.outputs.matrix }}
+            build-matrix: ${{ steps.set-matrix.outputs.build-matrix }}
+            platform-count: ${{ steps.set-matrix.outputs.platform-count }}
         steps:
           - name: Set Build Matrix
             id: set-matrix
@@ -55,6 +57,7 @@ jobs:
               OS_VER: ${{ inputs.os_ver }}
               GRPC_VER: ${{ inputs.grpc_ver }}
               PROTOBUF_VER: ${{ inputs.protobuf_ver }}
+              PLATFORMS: ${{ inputs.platforms }}
             run: |
               # https://hub.docker.com/_/php
               # google/protobuf-ext が PHP 8.2 以上を要求するため、PHP 8.2 以上のみ
@@ -84,19 +87,27 @@ jobs:
               protobuf_json=$(jq -cn --arg v "$PROTOBUF_VER" '[$v]')
               echo "matrix={\"base_image\":$filtered,\"grpc_ver\":$grpc_json,\"protobuf_ver\":$protobuf_json}" >> "$GITHUB_OUTPUT"
 
+              runners='[
+                {"platform":"linux/amd64","arch":"amd64","runner":"ubuntu-24.04"},
+                {"platform":"linux/arm64","arch":"arm64","runner":"ubuntu-24.04-arm"}
+              ]'
+              arch_json=$(echo "$runners" | jq -c --arg p "$PLATFORMS" '[.[] | select(.platform as $x | $p | split(",") | index($x))]')
+              echo "build-matrix={\"base_image\":$filtered,\"grpc_ver\":$grpc_json,\"protobuf_ver\":$protobuf_json,\"arch\":$arch_json}" >> "$GITHUB_OUTPUT"
+              echo "platform-count=$(echo "$arch_json" | jq 'length')" >> "$GITHUB_OUTPUT"
+
+    # NOTE: QEMU による arm64 のエミュレーションは grpc のビルドに数時間かかるため、
+    # アーキテクチャごとにネイティブのランナーでビルドし、digest で push してから
+    # merge ジョブで 1 つのタグ (マルチアーキテクチャのマニフェスト) にまとめる。
     php-debian:
         needs: prepare
-        runs-on: [ ubuntu-24.04 ]
+        runs-on: ${{ matrix.arch.runner }}
         strategy:
             fail-fast: false
-            matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+            matrix: ${{ fromJSON(needs.prepare.outputs.build-matrix) }}
 
         steps:
           - name: Checkout
             uses: actions/checkout@v4
-
-          - name: Set up QEMU
-            uses: docker/setup-qemu-action@v3
 
           - name: Set up Docker Buildx
             uses: docker/setup-buildx-action@v3
@@ -105,7 +116,6 @@ jobs:
             shell: bash
             run: |
               echo "IMAGE_TAG_OSVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pie-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.protobuf_ver }}-${{ matrix.base_image.os_ver }}" >> $GITHUB_ENV
-              echo "IMAGE_TAG_LIBCVER=${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pie-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.protobuf_ver }}-glibc${{ matrix.base_image.glibc_ver }}" >> $GITHUB_ENV
 
           - name: Login to Docker Hub
             uses: docker/login-action@v3
@@ -115,6 +125,7 @@ jobs:
               password: ${{ secrets.GITHUB_TOKEN }}
 
           - name: Image Build
+            id: build
             uses: docker/build-push-action@v6
             with:
               context: .
@@ -127,12 +138,9 @@ jobs:
                 PROTOBUF_VERSION=${{ matrix.protobuf_ver }}
                 PROTOBUF_OUTPUT_PATH=${{ env.PROTOBUF_OUTPUT_PATH }}
               cache-from: ${{ env.IMAGE_TAG_OSVER }}
-              outputs: type=registry,push=true,oci-mediatypes=true,compression=zstd,compression-level=8
+              outputs: type=image,name=${{ env.REPOSITORY_NAME }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,compression=zstd,compression-level=8
               provenance: false
-              tags: |
-                ${{ env.IMAGE_TAG_OSVER }}
-                ${{ env.IMAGE_TAG_LIBCVER }}
-              platforms: ${{ inputs.platforms }}
+              platforms: ${{ matrix.arch.platform }}
               labels: |
                 vivion-inc.php.version="${{ matrix.base_image.php_ver }}"
                 vivion-inc.glib.version="${{ matrix.base_image.glibc_ver }}"
@@ -140,3 +148,75 @@ jobs:
                 vivion-inc.protobuf.version="${{ matrix.protobuf_ver }}"
                 org.opencontainers.image.source="${{ github.repositoryUrl }}"
                 org.opencontainers.image.description="gRPC builded docker images"
+
+          - name: Export Digest
+            shell: bash
+            env:
+              DIGEST: ${{ steps.build.outputs.digest }}
+            run: |
+              mkdir -p "${{ runner.temp }}/digests"
+              touch "${{ runner.temp }}/digests/${DIGEST#sha256:}"
+
+          - name: Upload Digest
+            uses: actions/upload-artifact@v4
+            with:
+              name: digests-php${{ matrix.base_image.php_ver }}-${{ matrix.base_image.os_ver }}-${{ matrix.arch.arch }}
+              path: ${{ runner.temp }}/digests/*
+              if-no-files-found: error
+              retention-days: 1
+
+    # NOTE: needs のジョブが 1 つでも失敗すると全エントリの merge が skip されるため、
+    # !cancelled() で実行し、アーキテクチャが揃っていないエントリだけを失敗させる。
+    merge:
+        needs: [ prepare, php-debian ]
+        if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+        runs-on: [ ubuntu-24.04 ]
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+
+        steps:
+          - name: Download Digests
+            uses: actions/download-artifact@v4
+            with:
+              path: ${{ runner.temp }}/digests
+              pattern: digests-php${{ matrix.base_image.php_ver }}-${{ matrix.base_image.os_ver }}-*
+              merge-multiple: true
+
+          - name: Check Digests
+            shell: bash
+            env:
+              EXPECTED: ${{ needs.prepare.outputs.platform-count }}
+            run: |
+              count=$(find "${{ runner.temp }}/digests" -type f 2>/dev/null | wc -l)
+              echo "digest: ${count} / ${EXPECTED}"
+              if [ "$count" -ne "$EXPECTED" ]; then
+                echo "::error::ビルドに成功したアーキテクチャが揃っていないため、タグを更新しません"
+                exit 1
+              fi
+
+          - name: Set up Docker Buildx
+            uses: docker/setup-buildx-action@v3
+
+          - name: Login to Docker Hub
+            uses: docker/login-action@v3
+            with:
+              registry: ghcr.io
+              username: ${{ github.actor }}
+              password: ${{ secrets.GITHUB_TOKEN }}
+
+          - name: Create Manifest List and Push
+            working-directory: ${{ runner.temp }}/digests
+            shell: bash
+            run: |
+              tag_osver="${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pie-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.protobuf_ver }}-${{ matrix.base_image.os_ver }}"
+              tag_libcver="${{ env.REPOSITORY_NAME }}:php${{ matrix.base_image.php_ver }}-pie-grpc${{ matrix.grpc_ver }}-protobuf${{ matrix.protobuf_ver }}-glibc${{ matrix.base_image.glibc_ver }}"
+              sources=()
+              for digest in *; do
+                sources+=("${{ env.REPOSITORY_NAME }}@sha256:${digest}")
+              done
+              docker buildx imagetools create \
+                -t "$tag_osver" \
+                -t "$tag_libcver" \
+                "${sources[@]}"
+              docker buildx imagetools inspect "$tag_osver"
