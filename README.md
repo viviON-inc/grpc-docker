@@ -73,3 +73,61 @@ protobuf の PIE パッケージは PHP 8.2 以上が必要なため、PHP 8.2 �
 
 `php<ver>-pecl-...` のタグは PECL でビルドしていた頃のイメージです。新たなビルドは行いませんが、引き続き取得できます。
 PHP 7.3 / 7.4 / 8.0 / 8.1 は旧タグ (`php8.1-pecl-grpc1.78.0-bookworm` など) を利用してください。
+
+##### gRPC
+
+- Tag Format
+  - `<PHP Version Prefix>-<gRPC Version Infix>-<libc Environment Suffix>`
+
+    | PHP Version Prefixes | gRPC Version Infixes | libc Environment Suffixes |
+    | -------------------- | -------------------- | --------------------------|
+    | php7.3-pecl          | grpc1.78.0           | glibc2.31                 |
+    | php7.4-pecl          |                      | bullseye                  |
+    | php8.0-pecl          |                      |                           |
+
+    | PHP Version Prefixes | gRPC Version Infixes | libc Environment Suffixes |
+    | -------------------- | -------------------- | --------------------------|
+    | php8.1-pecl          | grpc1.78.0           | glibc2.31                 |
+    | php8.2-pecl          |                      | glibc2.36                 |
+    | php8.3-pecl          |                      | glibc2.41                 |
+    | php8.4-pecl          |                      | bullseye                  |
+    | php8.5-pecl          |                      | bookworm                  |
+    |                      |                      | trixie                    |
+
+  - Example
+    - `ghcr.io/vivion-inc/grpc-docker:php8.1-pecl-grpc1.78.0-bookworm`
+
+##### gRPC + protobuf
+
+- Tag Format
+  - `<PHP Version Prefix>-<gRPC Version Infix>-<protobuf Version Infix>-<libc Environment Suffix>`
+  - protobuf のバージョンは、PHP のバージョンごとに対応する最新の安定版です。
+
+    | PHP Version Prefixes | gRPC Version Infixes | protobuf Version Infixes | libc Environment Suffixes |
+    | -------------------- | -------------------- | ------------------------ | --------------------------|
+    | php7.3-pecl          | grpc1.78.0           | protobuf3.24.4           | glibc2.31                 |
+    | php7.4-pecl          |                      |                          | bullseye                  |
+
+    | PHP Version Prefixes | gRPC Version Infixes | protobuf Version Infixes | libc Environment Suffixes |
+    | -------------------- | -------------------- | ------------------------ | --------------------------|
+    | php8.0-pecl          | grpc1.78.0           | protobuf3.25.9           | glibc2.31                 |
+    |                      |                      |                          | bullseye                  |
+
+    | PHP Version Prefixes | gRPC Version Infixes | protobuf Version Infixes | libc Environment Suffixes |
+    | -------------------- | -------------------- | ------------------------ | --------------------------|
+    | php8.1-pecl          | grpc1.78.0           | protobuf4.33.6           | glibc2.31                 |
+    |                      |                      |                          | glibc2.36                 |
+    |                      |                      |                          | bullseye                  |
+    |                      |                      |                          | bookworm                  |
+
+    | PHP Version Prefixes | gRPC Version Infixes | protobuf Version Infixes | libc Environment Suffixes |
+    | -------------------- | -------------------- | ------------------------ | --------------------------|
+    | php8.2-pecl          | grpc1.78.0           | protobuf5.37.0           | glibc2.31                 |
+    | php8.3-pecl          |                      |                          | glibc2.36                 |
+    | php8.4-pecl          |                      |                          | glibc2.41                 |
+    | php8.5-pecl          |                      |                          | bullseye                  |
+    |                      |                      |                          | bookworm                  |
+    |                      |                      |                          | trixie                    |
+
+  - Example
+    - `ghcr.io/vivion-inc/grpc-docker:php8.1-pecl-grpc1.78.0-protobuf4.33.6-bookworm`
